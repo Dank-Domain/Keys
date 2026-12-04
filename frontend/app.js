@@ -13,6 +13,7 @@
  */
 
 import { createKeyboard } from './keyboard.js';
+import { dockScale } from './dockscale.js';
 import { createRoll } from './roll.js';
 import { createGhost } from './ghost.js';
 import { createSongs } from './songs.js';
@@ -123,7 +124,8 @@ const els = {
 };
 
 ctx.kb = createKeyboard(dock, {
-  labels: 'c-only',
+  // Every key named: the dock is where you learn where the notes are.
+  labels: 'all',
   onKeyDown: (midi, velocity) => {
     // Clicking a key auditions it through the real engine, so what you hear is the
     // preset you actually have loaded, not a synthetic preview voice.
@@ -446,7 +448,7 @@ async function route() {
   // Before unmount: the view is about to empty the stage its marked panel lives in.
   toggleFocus(false);
   unmountAll();
-  ctx.kb.clearHighlights();
+  ctx.kb.clearHighlights([dockScale.OWNER]);   // the scale you picked outlives the tab
   ctx.kb.setGhost([]);
   ctx.kb.clearAllLabels();
   stage.replaceChildren();
