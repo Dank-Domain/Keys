@@ -1465,6 +1465,8 @@ async function showPage(want, bar = -1) {
 let listening = false;
 let listenSent = '';          // `${seq}|${bpm}` last sent to the player, or 'paused'
 let listenWaitWas = null;     // Wait as it was before Listen turned it off
+let listenTempoTimer = 0;     // trailing send after a tempo drag settles
+let listenTempoAt = 0;        // when the last tempo-driven play went out
 
 /* One at a time, in order. The first command for a newly opened song makes the server
    load and parse it, which is slow; sent side by side, a later command could land
@@ -1483,6 +1485,16 @@ function syncListen() {
   if (g.playing) {
     const key = `${g.seq}|${g.bpm}`;
     if (key === listenSent) return;
+    // A tempo drag changes bpm dozens of times a second, and every play makes the
+    // server drop and re-queue the whole rest of the piece in FluidSynth. While only
+    // the tempo is moving, wait until the slider rests for a moment, then send once.
+    const sameSpot = listenSent.split('|')[0] === String(g.seq);
+    clearTimeout(listenTempoTimer);
+    if (sameSpot) {
+      listenTempoTimer = setTimeout(syncListen, 250);
+      if (Date.now() - listenTempoAt < 250) return;
+    }
+    listenTempoAt = Date.now();
     listenSent = key;
     transport('play', { at: g.nowQ, bpm: g.bpm }).catch((e) => {
       toast(`Listen: ${e?.message || 'the sound engine is not running'}`, 'bad');
