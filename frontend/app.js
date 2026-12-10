@@ -1454,8 +1454,60 @@ async function showPage(want, bar = -1) {
   if (bar >= 0) revealBar(paper, bar);
 }
 
+/* ── Listen: the piece plays itself ───────────────────────────────────────── */
+/* An opt-in exception to ghost.js's "no sound of its own", for hearing a piece before
+   learning it and for checking an arrangement sounds right. Off by default, so plain
+   play-along is unchanged. The ghost clock stays the only clock: every time it is
+   placed by hand (play, seek, loop wrap -- all bump `seq`) or the tempo moves, the
+   score transport is re-started from the ghost's playhead at the ghost's tempo, and
+   pausing the ghost pauses it. Wait is switched off while listening, because a gate
+   freezing the picture while the sound runs on would split the two. */
+let listening = false;
+let listenSent = '';          // `${seq}|${bpm}` last sent to the player, or 'paused'
+let listenWaitWas = null;     // Wait as it was before Listen turned it off
+
+function transport(action, body) {
+  return api.post(`/api/scores/${sheetScoreId}/transport/${action}`, body || {});
+}
+
+function syncListen() {
+  const g = ghostModel;
+  if (!listening || !g || !sheetScoreId) return;
+  if (g.playing) {
+    const key = `${g.seq}|${g.bpm}`;
+    if (key === listenSent) return;
+    listenSent = key;
+    transport('play', { at: g.nowQ, bpm: g.bpm }).catch((e) => {
+      toast(`Listen: ${e?.message || 'the sound engine is not running'}`, 'bad');
+      setListen(false);
+    });
+  } else if (listenSent !== 'paused') {
+    listenSent = 'paused';
+    transport('pause').catch(() => {});
+  }
+}
+
+function setListen(on) {
+  const g = ghostModel;
+  if (on && (!g || !sheetScoreId)) return;
+  if (on === listening) return;
+  listening = on;
+  listenSent = '';
+  if (on) {
+    listenWaitWas = g.wait;
+    if (g.wait) g.setWait(false);
+    if (!g.playing) g.play(); else paintGhost();
+  } else {
+    if (sheetScoreId) transport('stop').catch(() => {});
+    if (g && listenWaitWas) g.setWait(true);
+    listenWaitWas = null;
+    if (g) paintGhost();
+  }
+}
+
 export function stopGhost() {
   if (!ghostModel) return;
+  setListen(false);
   ghostModel.pause();
   ghostModel = null;
   roll?.setGhost(null);
@@ -1517,6 +1569,9 @@ function paintGhost() {
   $('#ghost-shift')?.classList.toggle('is-shifted', g.shift !== 0);
   $('#ghost-wait').setAttribute('aria-pressed', String(g.wait));
   $('#ghost-wait').classList.toggle('is-on', g.wait);
+  $('#ghost-listen')?.setAttribute('aria-pressed', String(listening));
+  $('#ghost-listen')?.classList.toggle('is-on', listening);
+  syncListen();
   for (const b of document.querySelectorAll('#ghost-hands .btn')) {
     b.classList.toggle('is-on', b.dataset.hands === g.hands);
   }
@@ -1820,8 +1875,17 @@ document.addEventListener('keyup', (e) => {
 // Closes the SONG, not the screen. You are usually done with a piece long before you
 // are done with the roll.
 $('#ghost-close')?.addEventListener('click', () => stopGhost());
+$('#ghost-listen')?.addEventListener('click', () => setListen(!listening));
+// A hidden window stops the frame loop, so the ghost clock stops -- the sound must too,
+// or it plays on alone and the two are out of step when you come back.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && listening && ghostModel?.playing) ghostModel.pause();
+});
 $('#ghost-wait')?.addEventListener('click', () => {
   if (!ghostModel) return;
+  // Waiting for you and playing for you cannot both run: Wait wins, and the toggle
+  // below then turns it on from the off that Listen left it in.
+  if (listening) { listenWaitWas = null; setListen(false); }
   const on = ghostModel.setWait(!ghostModel.wait);
   api.post('/api/settings', { ui: { ghost_wait: on } }).catch(() => {});
   if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_wait = on;
