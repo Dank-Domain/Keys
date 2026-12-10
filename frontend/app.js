@@ -1466,8 +1466,15 @@ let listening = false;
 let listenSent = '';          // `${seq}|${bpm}` last sent to the player, or 'paused'
 let listenWaitWas = null;     // Wait as it was before Listen turned it off
 
+/* One at a time, in order. The first command for a newly opened song makes the server
+   load and parse it, which is slow; sent side by side, a later command could land
+   first and an earlier "pause" then stop the "play" that came after it. */
+let transportQueue = Promise.resolve();
 function transport(action, body) {
-  return api.post(`/api/scores/${sheetScoreId}/transport/${action}`, body || {});
+  const url = `/api/scores/${sheetScoreId}/transport/${action}`;
+  const run = transportQueue.then(() => api.post(url, body || {}));
+  transportQueue = run.catch(() => {});
+  return run;
 }
 
 function syncListen() {
@@ -1492,7 +1499,8 @@ function setListen(on) {
   if (on && (!g || !sheetScoreId)) return;
   if (on === listening) return;
   listening = on;
-  listenSent = '';
+  // Nothing is playing yet when Listen turns on, so there is no pause to send.
+  listenSent = on ? 'paused' : '';
   if (on) {
     listenWaitWas = g.wait;
     if (g.wait) g.setWait(false);
