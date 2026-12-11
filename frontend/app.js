@@ -1486,11 +1486,13 @@ function syncListen() {
     const key = `${g.seq}|${g.bpm}`;
     if (key === listenSent) return;
     // A tempo drag changes bpm dozens of times a second, and every play makes the
-    // server drop and re-queue the whole rest of the piece in FluidSynth. While only
-    // the tempo is moving, wait until the slider rests for a moment, then send once.
-    const sameSpot = listenSent.split('|')[0] === String(g.seq);
+    // server drop and re-queue the whole rest of the piece in FluidSynth. So while it
+    // moves, send at most every 250 ms, and once more when it rests.
+    // The same goes for bar steps and scrubbing (each bumps `seq`): only the first
+    // play after Listen starts or a pause goes out at once.
+    const busy = listenSent !== 'paused';
     clearTimeout(listenTempoTimer);
-    if (sameSpot) {
+    if (busy) {
       listenTempoTimer = setTimeout(syncListen, 250);
       if (Date.now() - listenTempoAt < 250) return;
     }
