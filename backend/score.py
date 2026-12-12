@@ -62,12 +62,13 @@ class Note:
     voice: int
     staff: int              # 1 is the upper staff, usually the right hand
     measure: int
+    velocity: int = 0       # 1-127 as written, 0 when the file does not say
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "onset": round(self.onset, 6), "duration": round(self.duration, 6),
             "midi": self.midi, "name": self.name, "voice": self.voice,
-            "staff": self.staff, "measure": self.measure,
+            "staff": self.staff, "measure": self.measure, "velocity": self.velocity,
         }
 
 
@@ -298,7 +299,7 @@ def _parse_part(part: ET.Element, measures: dict[int, Measure], score: Score) ->
                 note = Note(
                     onset=start, duration=dur, midi=max(0, min(127, midi)),
                     name=f"{step}{_ALTER_STR.get(alter, '')}{octave}",
-                    voice=voice, staff=staff, measure=number,
+                    voice=voice, staff=staff, measure=number, velocity=_velocity(node),
                 )
                 out.append(note)
                 if "start" in ties:
@@ -320,6 +321,15 @@ def _parse_part(part: ET.Element, measures: dict[int, Measure], score: Score) ->
             part_onset += beats * 4.0 / beat_type
 
     return out
+
+
+def _velocity(node: ET.Element) -> int:
+    """<note dynamics="...">: a percentage of forte, which MusicXML puts at velocity 90."""
+    try:
+        pct = float(node.get("dynamics") or 0)
+    except ValueError:
+        return 0
+    return max(1, min(127, round(pct * 0.9))) if pct > 0 else 0
 
 
 def _tempo_mark(sound: ET.Element | None, holder: ET.Element, cursor: float,

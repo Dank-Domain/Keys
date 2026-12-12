@@ -55,7 +55,7 @@ def ok(cond: bool, label: str, detail: str = "") -> None:
 
 def synth_midi(events: list[tuple[int, int, int]], ppq: int = 384,
                num: int = 4, den: int = 2, sharps: int = 0, usec: int = 0,
-               tempos: tuple[tuple[int, int], ...] = ()) -> bytes:
+               tempos: tuple[tuple[int, int], ...] = (), vels: tuple[int, ...] = ()) -> bytes:
     """A one-track MIDI from (tick, duration, note), for the shaped cases below."""
     def var(n: int) -> bytes:
         out = bytearray([n & 0x7F])
@@ -73,8 +73,8 @@ def synth_midi(events: list[tuple[int, int, int]], ppq: int = 384,
         msgs.append((0, b"\xFF\x51\x03" + usec.to_bytes(3, "big")))
     for tick, us in tempos:
         msgs.append((tick, b"\xFF\x51\x03" + us.to_bytes(3, "big")))
-    for tick, dur, note in events:
-        msgs.append((tick, bytes([0x90, note, 80])))
+    for i, (tick, dur, note) in enumerate(events):
+        msgs.append((tick, bytes([0x90, note, vels[i] if vels else 80])))
         msgs.append((tick + dur, bytes([0x80, note, 0])))
     msgs.sort(key=lambda m: m[0])
 
@@ -162,6 +162,16 @@ ok(sc.tempo == 120.0 and b"<offset>" not in midi_import.convert(steady)[0],
 sc = score.parse(midi_import.convert(synth_midi([(0, 384, 60)]))[0], "x.musicxml")
 ok(sc.tempo == 0.0, "a file with no tempo stays unmarked rather than inventing one",
    str(sc.tempo))
+
+# How hard each note was struck has to survive too, including across a tie, or every hand
+# plays at one level and the accompaniment buries the tune.
+loud = synth_midi([(0, 384, 72), (0, 384, 48), (384 * 3, 384 * 3, 74)], vels=(92, 62, 101))
+sc = score.parse(midi_import.convert(loud)[0], "x.musicxml")
+ok(sorted((n.midi, n.velocity) for n in sc.notes) == [(48, 62), (72, 92), (74, 101)],
+   "each note keeps its own volume", str([(n.midi, n.velocity) for n in sc.notes]))
+flat = synth_midi([(0, 384, 72), (384, 384, 48)], vels=(127, 127))
+sc = score.parse(midi_import.convert(flat)[0], "x.musicxml")
+ok(all(n.velocity == 0 for n in sc.notes), "one volume throughout counts as none given")
 
 # A chord: three notes, same onset, same length.
 xml, _ = midi_import.convert(synth_midi([(0, 384, 60), (0, 384, 64), (0, 384, 67)]))

@@ -35,6 +35,7 @@ from .tempo import TempoMap
 MAX_EVENTS = 8000          # a page-turner, not a symphony renderer
 LEAD_IN_MS = 250.0
 DEFAULT_BPM = 100.0
+DEFAULT_VELOCITY = 80      # for a score that does not say how loud
 
 _remove_events = fluidsynth.cfunc(
     "fluid_sequencer_remove_events", None,
@@ -62,7 +63,7 @@ class ScorePlayer:
         self.total = 0.0            # length in quarter notes
         self.expression = True      # follow the piece's own tempo changes, if it has any
         self._written = TempoMap([], 0)
-        self._notes: list[tuple[float, float, int]] = []   # (onset, duration, midi)
+        self._notes: list[tuple[float, float, int, int]] = []   # (onset, duration, midi, velocity)
         self._origin = 0.0          # sequencer tick where `_from` sits
         self._from = 0.0            # quarter note the current run started at
         self._channel = 0
@@ -115,7 +116,8 @@ class ScorePlayer:
             self._silence()
             self.score_id = score_id
             self.title = title or score.title
-            self._notes = [(n.onset, n.duration, n.midi) for n in score.notes[:MAX_EVENTS]]
+            self._notes = [(n.onset, n.duration, n.midi, n.velocity or DEFAULT_VELOCITY)
+                           for n in score.notes[:MAX_EVENTS]]
             self.total = score.quarters
             self.bpm = score.tempo or DEFAULT_BPM
             self._written = TempoMap(score.tempos, score.tempo)
@@ -205,12 +207,12 @@ class ScorePlayer:
         dest = self.engine.seq_dest
         tempo = self._map
         w0 = tempo.warp(at)
-        for onset, duration, midi in self._notes:
+        for onset, duration, midi, velocity in self._notes:
             if onset < at:
                 continue        # already gone past; seeking must not replay the start
             w = tempo.warp(onset)
             seq.note(
-                int(round(self._origin + (w - w0) * ms)), self._channel, midi, 80,
+                int(round(self._origin + (w - w0) * ms)), self._channel, midi, velocity,
                 max(40, int(round((tempo.warp(onset + duration) - w) * ms))),
                 source=self._client, dest=dest,
             )
