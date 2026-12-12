@@ -143,8 +143,22 @@ ok(abs(sc.tempo - 134.0) < 0.01, "a Set Tempo event reaches the score's tempo",
 tempo_map = synth_midi([(0, 384, 60), (384 * 8, 384, 62)], usec=500_000,
                        tempos=((384 * 8, 1_000_000),))      # a closing ritardando to 60
 sc = score.parse(midi_import.convert(tempo_map)[0], "x.musicxml")
-ok(abs(sc.tempo - 120.0) < 0.01, "a tempo map keeps its FIRST tempo, not a closing ritardando",
+ok(abs(sc.tempo - 120.0) < 0.01, "a closing ritardando is not mistaken for the main tempo",
    str(sc.tempo))
+ok(sc.tempos == [(0.0, 120.0), (8.0, 60.0)], "...and the ritardando is kept, where it was written",
+   str(sc.tempos))
+ok(midi_import.convert(tempo_map)[0].count(b"<metronome>") == 1,
+   "only the main tempo is printed on the page")
+count_in = synth_midi([(0, 384, 60), (384 * 2, 384 * 8, 62)], usec=600_000,
+                      tempos=((384 * 2, 900_000), (384 * 50, 500_000)))
+sc = score.parse(midi_import.convert(count_in)[0], "x.musicxml")
+ok(abs(sc.tempo - 66.67) < 0.01, "a fast count-in is not mistaken for the main tempo", str(sc.tempo))
+ok(len(sc.tempos) == 2, "a change after the last note is dropped", str(sc.tempos))
+steady = synth_midi([(0, 384, 60), (384, 384, 62)], usec=500_000, tempos=((384, 500_000),))
+sc = score.parse(midi_import.convert(steady)[0], "x.musicxml")
+ok(sc.tempo == 120.0 and sc.tempos == [], "a steady piece has no tempo changes", str(sc.tempos))
+ok(sc.tempo == 120.0 and b"<offset>" not in midi_import.convert(steady)[0],
+   "...and none are written into its file")
 sc = score.parse(midi_import.convert(synth_midi([(0, 384, 60)]))[0], "x.musicxml")
 ok(sc.tempo == 0.0, "a file with no tempo stays unmarked rather than inventing one",
    str(sc.tempo))

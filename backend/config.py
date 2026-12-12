@@ -288,7 +288,7 @@ DEFAULTS: dict[str, Any] = {
     # only ever appears after you press Check for updates yourself.
     "ui": {"key_signature": "C", "theme": "midnight", "show_note_names": True,
            "tour_seen": False, "roll": False, "roll_speed": 100,
-           "ghost_wait": True, "ghost_hands": "both",
+           "ghost_wait": True, "ghost_hands": "both", "ghost_expression": True,
            "update_check_on_launch": True,
            # 0.17: launch on Home ("home") or the tab you left ("last"); last_tab is
            # that tab. detail is unset until you pick, so Home's first door can choose.

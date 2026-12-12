@@ -42,6 +42,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from . import music
+from . import tempo as tempo_mod
 
 # Note type names by how many quarter notes they last.
 _TYPES: tuple[tuple[float, str], ...] = (
@@ -92,6 +93,7 @@ class _Doc:
     beat_type: int = 4
     tempo: float = 100.0
     tempo_marked: bool = False      # the file carried a Set Tempo event
+    tempos: list[tuple[float, float]] = field(default_factory=list)   # (quarter, bpm)
     name: str = ""
     events: list[_Ev] = field(default_factory=list)
     snapped: int = 0
@@ -162,10 +164,8 @@ def _read(data: bytes) -> _Doc:
                     doc.beat_type = 1 << payload[1] if payload[1] < 8 else 4
                 elif typ == 0x51 and len(payload) >= 3:
                     usec = (payload[0] << 16) | (payload[1] << 8) | payload[2]
-                    # The FIRST tempo, not the last: one number has to stand for the
-                    # whole piece, and a closing ritardando is not the piece's tempo.
-                    if usec and not doc.tempo_marked:
-                        doc.tempo = 60_000_000.0 / usec
+                    if usec:
+                        doc.tempos.append((now / ppq, 60_000_000.0 / usec))
                         doc.tempo_marked = True
                 elif typ == 0x03 and not doc.name:
                     text = payload.decode("utf-8", "replace").strip()
@@ -457,6 +457,10 @@ def _rest_xml(ticks: int, voice: int, staff: int, divisions: int, ppq: int) -> s
     return "\n".join(out)
 
 
+def _bpm(value: float) -> str:
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
 def convert(data: bytes, title: str = "") -> tuple[bytes, dict[str, Any]]:
     """MIDI bytes to MusicXML bytes, plus a report on what had to be approximated."""
     doc = _read(data)
@@ -471,6 +475,12 @@ def convert(data: bytes, title: str = "") -> tuple[bytes, dict[str, Any]]:
 
     last = max(e.tick + e.dur for e in doc.events)
     n_bars = max(1, -(-last // bar))
+    # One number has to stand for the whole piece on the slider; the changes ride
+    # alongside it. A closing ritardando is not the piece's tempo, and nor is a count-in.
+    marks = tempo_mod.clean(doc.tempos, last / doc.ppq)
+    if marks:
+        doc.tempo = tempo_mod.main(marks, min(e.tick for e in doc.events) / doc.ppq,
+                                   last / doc.ppq)
     segs = _segments(doc, bar)
     snapped = 0
 
@@ -494,14 +504,22 @@ def convert(data: bytes, title: str = "") -> tuple[bytes, dict[str, Any]]:
             # one in a <sound tempo>, so every converted file reported 0 and ghost mode
             # opened it at its 100 BPM fallback. Unmarked files stay unmarked.
             if doc.tempo_marked:
-                bpm = f"{doc.tempo:.2f}".rstrip("0").rstrip(".")
+                bpm = _bpm(doc.tempo)
                 body.append("\n".join((
                     '      <direction placement="above">',
                     "        <direction-type><metronome>"
                     f"<beat-unit>quarter</beat-unit><per-minute>{bpm}</per-minute>"
                     "</metronome></direction-type>",
-                    f'        <sound tempo="{bpm}"/>',
+                    f'        <sound tempo="{_bpm(marks[0][1])}"/>',
                     "      </direction>")))
+        # The changes are bare <sound> marks: playback reads them, the engraver draws
+        # nothing. A ritardando is dozens of them, and as printed metronome marks they
+        # would bury the bar. All written at the top of the bar, each with its offset.
+        for q, change in marks[1:]:
+            at = int(round(q * doc.ppq))
+            if start <= at < end:
+                body.append(f'      <sound tempo="{_bpm(change)}">'
+                            f"<offset>{at - start}</offset></sound>")
 
         wrote_any = False
         for staff in (1, 2):

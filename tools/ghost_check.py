@@ -388,6 +388,41 @@ const piece = (notes, measures) => ({
      g.setTempo(9000) === 240 && g.setTempo(1) === 20);
 }
 
+/* -- 9a. a piece's own tempo changes ------------------------------------- */
+{
+  // 120, then half that from quarter 4. One second gets to 2, three seconds to 5.
+  const p = { ...piece([[0, 1, 60, 1], [4, 1, 62, 1], [12, 1, 64, 1]]),
+              tempo: 120, tempos: [[0, 120], [4, 60]] };
+  const run = (g, secs, fps = 60) => {
+    g.setWait(false); g.seek(0); g.play();
+    for (let f = 0; f < Math.round(secs * fps); f++) g.advance(1 / fps);
+    return g.nowQ;
+  };
+  const g = createGhost(p);
+  g.setTempo(120);
+  ok('before the change it runs at the main tempo', near(run(g, 1), 2), `nowQ=${g.nowQ}`);
+  ok('after it, at the written one', near(run(g, 3), 5), `nowQ=${g.nowQ}`);
+  ok('a frame that straddles the change is split, at any frame rate', near(run(g, 3, 7), 5, 1e-6),
+     `nowQ=${g.nowQ}`);
+  ok('the readout can name the tempo right now', g.bpmNow() === 60 && g.bpm === 120);
+  ok('and the picture is not rescaled', near(g.qps, 2));
+  g.setTempo(60);
+  ok('slowing the Tempo slows the changes with it', near(run(g, 6), 5), `nowQ=${g.nowQ}`);
+  g.setTempo(120);
+  g.setExpression(false);
+  ok('switched off, it is one steady tempo', near(run(g, 3), 6), `nowQ=${g.nowQ}`);
+
+  const s = createGhost(piece([[0, 1, 60, 1], [12, 1, 64, 1]]));
+  ok('a steady piece has no changes to offer', !s.hasExpression && !s.setExpression(true));
+
+  // Looping the slow half: 4 quarters at 60 is 4 s, so 5 s in is one lap and a quarter.
+  const l = createGhost({ ...p, measures: [0, 4, 8].map((onset, i) => (
+    { number: i + 1, onset, beats: 4, beat_type: 4 })) });
+  l.setTempo(120); l.setWait(false); l.setLoopBars(1, 1); l.seek(4); l.play();
+  for (let f = 0; f < 300; f++) l.advance(1 / 60);
+  ok('a loop inside the slow part wraps in time', near(l.nowQ, 5, 1e-5), `nowQ=${l.nowQ}`);
+}
+
 /* -- 9b. the tempo holds in WAIT MODE, at any frame rate -------------------- */
 /* The mode that ships on by default, timed -- which the checks above deliberately do
    NOT do, because they all turn wait off first. That gap let a real bug ship: landing

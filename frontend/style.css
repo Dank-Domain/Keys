@@ -2754,7 +2754,7 @@ body.is-drawer .rollbar { padding-left: calc(min(300px, 34vw) + 16px); }
 .rollbar__tip[hidden] { display: none; }
 /* "bar N / M" reads as the readout it was, and is a button you can press. */
 .rollbar__goto { display: inline-flex; align-items: center; }
-.rollbar__goto[hidden] { display: none; }
+.rollbar__goto[hidden], #ghost-expression[hidden] { display: none; }
 .rollbar__bar {
   font: inherit; font-size: 10px; letter-spacing: .06em; font-variant-numeric: tabular-nums;
   color: var(--ink-dim); background: none; border: 0; padding: 2px 0; cursor: pointer;

@@ -121,6 +121,35 @@ const GATE_EPS = 0.03;
    than any section worth grinding and far enough above zero to bound the laps. */
 const MIN_LOOP_Q = 0.25;
 
+/* The piece's own tempo changes, as arithmetic. `warp` turns quarter notes into "steady"
+   quarters -- how long they take at the main tempo -- and `unwarp` turns them back.
+   backend/tempo.py has the same sums, because Listen's sound runs on its own clock and
+   the two agree only by walking the same map: change them together. Null for a piece
+   that keeps one tempo. */
+function tempoMap(marks, base) {
+  if (!Array.isArray(marks) || marks.length < 2 || !(base > 0)) return null;
+  const segs = [];
+  for (const [q, bpm] of marks) {
+    const last = segs[segs.length - 1];
+    const w = last ? last.w + (q - last.q) / last.r : 0;
+    segs.push({ q, w, r: Math.max(0.2, Math.min(5, bpm / base)) });
+  }
+  const find = (key, v) => {
+    let lo = 0;
+    let hi = segs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (segs[mid][key] <= v) lo = mid; else hi = mid - 1;
+    }
+    return segs[lo];
+  };
+  return {
+    warp(q) { const s = find('q', q); return s.w + (q - s.q) / s.r; },
+    unwarp(w) { const s = find('w', w); return s.q + (w - s.w) * s.r; },
+    ratio(q) { return find('q', q).r; },
+  };
+}
+
 const DEFAULT_BPM = 100;
 const MIN_BPM = 20;
 const MAX_BPM = 240;
@@ -186,6 +215,8 @@ export function createGhost(payload, opts = {}) {
     else gates.push({ at: n.onset, notes: [n] });
   }
 
+  const written = tempoMap(payload.tempos, +payload.tempo);
+
   const onChange = typeof opts.onChange === 'function' ? opts.onChange : () => {};
 
   const model = {
@@ -224,7 +255,17 @@ export function createGhost(payload, opts = {}) {
     playing: false,
     wait: opts.wait !== false,
     finished: false,
+
+    /* Whether the file writes tempo changes at all, and whether they are followed.
+       `bpm` and `qps` stay the MAIN tempo either way: the roll is drawn from qps, so
+       a ritardando makes the notes fall slower instead of rescaling the picture. */
+    hasExpression: !!written,
+    expression: !!written && opts.expression !== false,
   };
+
+  // Quarter notes between two points, in the time they take. Identity when steady.
+  const span = (from, to) => (model.expression
+    ? written.warp(to) - written.warp(from) : to - from);
 
   let gi = 0;                       // index of the gate the clock is walking toward
   let lastBar = 0;                  // barIndex() at the last onChange, see advance()
@@ -382,7 +423,7 @@ export function createGhost(payload, opts = {}) {
          the loop you play on, inside it you wrap. Without that guard a scrub click
          past B is silently undone on the very next frame. */
       const inLap = model.looping && model.nowQ < model.loopB;
-      const roomB = inLap ? model.loopB - model.nowQ : Infinity;
+      const roomB = inLap ? span(model.nowQ, model.loopB) : Infinity;
       let gate = model.wait && gi < gates.length ? gates[gi] : null;
       /* A gate a chord's width before B is the NEXT bar's downbeat, played a hair
          early by a performance-timed file -- the same rule seek()'s slack applies at
@@ -390,7 +431,7 @@ export function createGhost(payload, opts = {}) {
          downbeat. Waited on here instead, the clock froze on a bar outside the
          section, every lap, and the section's own first chord was never asked for. */
       if (gate && inLap && model.loopB < total && gate.at >= model.loopB - GATE_EPS) gate = null;
-      const room = gate ? Math.max(0, gate.at - model.nowQ) : Infinity;
+      const room = gate ? Math.max(0, span(model.nowQ, gate.at)) : Infinity;
 
       /* Ties go to B. A gate written exactly on the section's end belongs to the next
          lap; wait for it here instead and the loop deadlocks with no way out but
@@ -428,7 +469,11 @@ export function createGhost(payload, opts = {}) {
       }
 
       if (model.waiting) { model.waiting = false; onChange(); }
-      model.nowQ += left;
+      if (model.expression) {
+        const to = written.unwarp(written.warp(model.nowQ) + left);
+        // Rounding must not carry it onto B without wrapping: past B plays on.
+        model.nowQ = inLap ? Math.min(to, model.loopB - 1e-9) : to;
+      } else model.nowQ += left;
       left = 0;
       // Free-running past gates keeps the index honest, so turning wait mode on
       // mid-piece stops at the next chord rather than rewinding to an old one.
@@ -552,6 +597,17 @@ export function createGhost(payload, opts = {}) {
       model.qps = model.bpm / 60;
       onChange();
       return model.bpm;
+    },
+
+    setExpression(on) {
+      model.expression = model.hasExpression && !!on;
+      onChange();
+      return model.expression;
+    },
+
+    /* The tempo at the playhead right now, changes included. */
+    bpmNow() {
+      return Math.round(model.bpm * (model.expression ? written.ratio(model.nowQ) : 1));
     },
 
     setHands(which) {

@@ -1172,7 +1172,8 @@ def score_transport(score_id: str, action: str,
     at = (body or {}).get("at")
     bpm = (body or {}).get("bpm")
     if action == "play":
-        return {"ok": True, "transport": player.play(at=at, bpm=bpm)}
+        return {"ok": True, "transport": player.play(
+            at=at, bpm=bpm, expression=(body or {}).get("expression"))}
     if action == "pause":
         return {"ok": True, "transport": player.pause()}
     if action == "stop":

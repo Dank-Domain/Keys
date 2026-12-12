@@ -1171,6 +1171,7 @@ export function startGhost(payload, meta = {}, { sheet = false } = {}) {
   ghostModel = createGhost(payload, {
     title: meta.title || payload.title,
     wait: ctx.state?.settings?.ui?.ghost_wait !== false,
+    expression: ctx.state?.settings?.ui?.ghost_expression !== false,
     // The piece is fitted to the keys you actually have. A 61-key player opening a
     // piano piece gets it moved into reach rather than getting a play-along with its
     // bass line quietly deleted.
@@ -1463,7 +1464,7 @@ async function showPage(want, bar = -1) {
    pausing the ghost pauses it. Wait is switched off while listening, because a gate
    freezing the picture while the sound runs on would split the two. */
 let listening = false;
-let listenSent = '';          // `${seq}|${bpm}` last sent to the player, or 'paused'
+let listenSent = '';          // `${seq}|${bpm}|${expression}` last sent to the player, or 'paused'
 let listenWaitWas = null;     // Wait as it was before Listen turned it off
 let listenTempoTimer = 0;     // trailing send after a tempo drag settles
 let listenTempoAt = 0;        // when the last tempo-driven play went out
@@ -1483,7 +1484,7 @@ function syncListen() {
   const g = ghostModel;
   if (!listening || !g || !sheetScoreId) return;
   if (g.playing) {
-    const key = `${g.seq}|${g.bpm}`;
+    const key = `${g.seq}|${g.bpm}|${g.expression}`;
     if (key === listenSent) return;
     // A tempo drag changes bpm dozens of times a second, and every play makes the
     // server drop and re-queue the whole rest of the piece in FluidSynth. So while it
@@ -1498,7 +1499,7 @@ function syncListen() {
     }
     listenTempoAt = Date.now();
     listenSent = key;
-    transport('play', { at: g.nowQ, bpm: g.bpm }).catch((e) => {
+    transport('play', { at: g.nowQ, bpm: g.bpm, expression: g.expression }).catch((e) => {
       toast(`Listen: ${e?.message || 'the sound engine is not running'}`, 'bad');
       setListen(false);
     });
@@ -1619,7 +1620,16 @@ function paintGhost() {
     sl.value = String(g.bpm);
     paintSlider(sl);
   }
-  $('#ghost-bpm-v').textContent = String(g.bpm);
+  // Where the piece is off its main tempo, say so: "67 · now 58".
+  const nowBpm = g.bpmNow();
+  $('#ghost-bpm-v').textContent = nowBpm === g.bpm ? String(g.bpm) : `${g.bpm} · now ${nowBpm}`;
+  // Only for a piece whose file writes tempo changes; on any other it would do nothing.
+  const ex = $('#ghost-expression');
+  if (ex) {
+    ex.hidden = !g.hasExpression;
+    ex.setAttribute('aria-pressed', String(g.expression));
+    ex.classList.toggle('is-on', g.expression);
+  }
 
   /* The sentence that explains both knobs at once. Tempo decides how fast the music
      goes; roll speed decides how much of it fits on the glass. Neither number means
@@ -1911,6 +1921,12 @@ $('#ghost-wait')?.addEventListener('click', () => {
   const on = ghostModel.setWait(!ghostModel.wait);
   api.post('/api/settings', { ui: { ghost_wait: on } }).catch(() => {});
   if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_wait = on;
+});
+$('#ghost-expression')?.addEventListener('click', () => {
+  if (!ghostModel) return;
+  const on = ghostModel.setExpression(!ghostModel.expression);
+  api.post('/api/settings', { ui: { ghost_expression: on } }).catch(() => {});
+  if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_expression = on;
 });
 $('#ghost-hands')?.addEventListener('click', (e) => {
   const which = e.target?.dataset?.hands;
