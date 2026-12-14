@@ -461,6 +461,12 @@ const piece = (notes, measures) => ({
   hit(s, 66);
   ok('a right key mid-loop carries on', near(s.nowQ, 6.1, 0.02), `nowQ=${s.nowQ}`);
   hit(s, 90); hit(s, 91);
+  ok('strict: the mistake is shown first, with the clock stopped',
+     s.review && s.review.want.join() === '67' && s.review.played === 90 && near(s.nowQ, 6.1, 0.02),
+     JSON.stringify(s.review));
+  run(s, 1.4);
+  ok('...for about a second and a half', !!s.review && near(s.nowQ, 6.1, 0.02));
+  run(s, 0.2);
   ok('strict: a wrong key goes back to the top of the loop', near(s.nowQ, 4), `nowQ=${s.nowQ}`);
   ok('...and one fumble of two keys counts once', s.score.wrong === 1, JSON.stringify(s.score));
   run(s, 5);
@@ -481,9 +487,12 @@ const piece = (notes, measures) => ({
   top(); run(t, 1); hit(t, 90);
   ok('timing only: a wrong key does not restart it', t.nowQ > 5 && t.score.wrong === 1, `nowQ=${t.nowQ}`);
   hit(t, 65); run(t, 0.5); hit(t, 66);
+  ok('...a mistimed note is shown as itself', t.review && t.review.why === 'early' && t.review.want.join() === '66',
+     JSON.stringify(t.review));
+  run(t, 1.6);
   ok('timing only: the right key early does', near(t.nowQ, 4) && t.score.why === 'early',
      `nowQ=${t.nowQ} ${t.score.why}`);
-  top(); run(t, 1.45); hit(t, 65);
+  top(); run(t, 1.45); hit(t, 65); run(t, 1.6);
   ok('...and late does', near(t.nowQ, 4) && t.score.why === 'late', `nowQ=${t.nowQ} ${t.score.why}`);
   top(); run(t, 1.15); hit(t, 65);
   ok('...a shade late is still right', t.nowQ > 5 && t.score.streak >= 2, `nowQ=${t.nowQ}`);
@@ -498,14 +507,18 @@ const piece = (notes, measures) => ({
   v.setHands('R'); v.setLoopBars(1, 1); v.seek(4); v.play(); run(v, 3);
   v.frame({ on: [[64, 80]], held: [64] }); run(v, 0.2);
   ok('with Wait on nothing is late', v.score.streak === 1 && v.score.off === 0 && v.nowQ > 4, JSON.stringify(v.score));
-  s.clearLoop(); const at = s.nowQ; hit(s, 90);
+  hit(s, 90); s.seek(5);
+  ok('moving the playhead yourself drops the review', !s.review && near(s.nowQ, 5));
+  run(s, 0.3); s.clearLoop(); const at = s.nowQ; hit(s, 90);
   ok('...and nothing restarts without a loop', near(s.nowQ, at));
 
   // The key that sent it back is still down, and is the loop's own first note.
   const c = make({ strictNote: true });
   c.setHands('R'); c.setLoopBars(1, 1); c.seek(4); c.play(); run(c, 0.05);
   c.frame({ on: [[64, 80]], held: [64] }); run(c, 0.2); c.frame({ held: [] }); run(c, 1.2);                              // now held at beat 5, wanting 65
-  hit(c, 90); run(c, 0.4);
+  hit(c, 90);
+  ok('...showing the chord it was waiting for', c.review && c.review.want.join() === '65', JSON.stringify(c.review));
+  run(c, 2);
   ok('strict with Wait on goes back too', c.waiting && c.pending().join() === '64', c.pending().join());
 
   // A whole lap played right, the first note of the next one struck early.

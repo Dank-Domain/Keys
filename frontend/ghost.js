@@ -272,6 +272,9 @@ export function createGhost(payload, opts = {}) {
        piece does not ask for, and a key it does ask for struck early or late. */
     strictNote: !!opts.strictNote,
     strictTime: !!opts.strictTime,
+    /* The mistake being shown before the section restarts, or null: the notes that were
+       wanted, what was played, and which kind it was. The clock stands still meanwhile. */
+    review: null,
 
     hasExpression: !!written,
     expression: !!written && opts.expression !== false,
@@ -314,6 +317,7 @@ export function createGhost(payload, opts = {}) {
      A note never played breaks the streak but restarts nothing: there was no key to blame. */
   const HIT_S = 0.25;               // how early or late still counts as right, in seconds
   const OFF_S = 0.75;               // ...and how far off is still that note, mistimed
+  const REVIEW_S = 1.5;             // how long a mistake is shown before the restart
   const got = new Set();            // notes already played on this pass
   const ahead = new Set();          // ...and the next lap's first ones, played just before the wrap
   let mi = 0;                       // the first gate not yet settled as played or missed
@@ -330,15 +334,27 @@ export function createGhost(payload, opts = {}) {
     return gate.notes.filter((n) => need.has(n.midi) && !got.has(n)).length;
   };
 
-  /* Back to the top of the section, if this kind of mistake is switched on and there is one. */
-  function sendBack(on, why) {
-    if (!on || !model.looping || model.nowQ < model.loopA - GATE_EPS || model.nowQ >= model.loopB) return false;
+  /* Stop on the mistake, if this kind is switched on and there is a section to restart.
+     `gate` is what should have been played; advance() restarts once it has been seen. */
+  function sendBack(on, why, gate, midi) {
+    if (!on || !model.looping || model.nowQ < model.loopA - GATE_EPS || model.nowQ >= model.loopB) return;
+    const need = gate ? required(gate) : new Set();
+    const notes = gate ? gate.notes.filter((n) => need.has(n.midi)
+      && (why === 'wrong note' ? !got.has(n) : n.midi === midi)) : [];
+    model.review = { notes, want: [...new Set(notes.map((n) => n.midi))], played: midi, why,
+                     ahead: !!gate && gate.at > model.nowQ + reach() * (OFF_S / HIT_S),
+                     until: clock + REVIEW_S };
+    onChange();
+  }
+
+  function goBack() {
+    const { why } = model.review;
     seek(model.loopA, GATE_EPS);
     deafUntil = clock + 0.25;
     poised = !model.wait && gi < gates.length && gates[gi].at <= model.loopA + GATE_EPS
       && required(gates[gi]).size > 0;
     model.score.why = why;
-    return true;
+    onChange();
   }
 
   function slip() {
@@ -357,9 +373,9 @@ export function createGhost(payload, opts = {}) {
     onScore();
   }
 
-  /* One key struck. True when it sent the section back to its start. */
+  /* One key struck. */
   function judge(midi) {
-    if (!model.playing || !model.judging || clock < deafUntil) return false;
+    if (!model.playing || !model.judging || model.review || clock < deafUntil) return;
     const r = reach();
     const near = [];
     let i = gi;
@@ -399,9 +415,9 @@ export function createGhost(payload, opts = {}) {
       if (s.streak > s.best) s.best = s.streak;
       if (poised) { poised = false; model.waiting = false; onChange(); }
       onScore();
-      return false;
+      return;
     }
-    if ([...near, ...tail].some((gate) => gate.notes.some((n) => n.midi === midi))) return false;
+    if ([...near, ...tail].some((gate) => gate.notes.some((n) => n.midi === midi))) return;
     // The right key at the wrong time?
     if (!model.wait && !poised) {
       const mine = (g) => required(g).has(midi) && g.notes.some((n) => n.midi === midi && !got.has(n));
@@ -420,17 +436,20 @@ export function createGhost(payload, opts = {}) {
         for (const n of gate.notes) if (n.midi === midi) got.add(n);
         s.started = true;
         slip();
-        const back = sendBack(model.strictTime, late ? 'late' : 'early');
+        sendBack(model.strictTime, late ? 'late' : 'early', gate, midi);
         onScore();
-        return back;
+        return;
       }
     }
     s.started = true;
     s.wrong++;
     slip();
-    const back = sendBack(model.strictNote, 'wrong note');
+    // What it wanted instead: the first thing still unplayed, or A's first when the lap is done.
+    const wanted = (g) => unplayed(g) && (!model.looping || g.at < model.loopB - GATE_EPS);
+    sendBack(model.strictNote, 'wrong note',
+      (model.wait ? gates.slice(gi).find(wanted) : gates.find((g) => g.at >= model.nowQ - r && wanted(g)))
+        || gates.find((g) => g.at >= model.loopA - GATE_EPS), midi);
     onScore();
-    return back;
   }
 
   function freshScore() {
@@ -563,6 +582,7 @@ export function createGhost(payload, opts = {}) {
        `left` in a loop also lets several gates pass in one frame, which is what a muted
        hand's auto-passed gates need. */
     clock += dt;
+    if (model.review) { if (clock >= model.review.until) goBack(); return; }
     if (poised) { if (!model.waiting) { model.waiting = true; onChange(); } return; }
     let left = dt * model.qps;
 
@@ -670,6 +690,7 @@ export function createGhost(payload, opts = {}) {
     got.clear();
     ahead.clear();
     poised = false;
+    model.review = null;
     lapWhole = model.looping && Math.abs(model.nowQ - model.loopA) < 1e-6;
     spendHeld();
     lastBar = barIndex(here());
@@ -739,6 +760,7 @@ export function createGhost(payload, opts = {}) {
     setLoopA() { return markLoop('A', here()); },
     setLoopB() { return markLoop('B', here()); },
     clearLoop() {
+      model.review = null;
       model.loopA = 0;
       model.loopB = 0;
       model.looping = false;
@@ -840,13 +862,12 @@ export function createGhost(payload, opts = {}) {
          stays spent. The gate then refuses a note you demonstrably played. `on` is the
          one field that means "struck" and cannot mean anything else; `off` is the
          field that must never be trusted, because pedal-decay fades ride in it. */
-      let back = false;
       if (f.on) {
         for (const ev of f.on) spent.delete(ev[0]);
-        for (const ev of f.on) back = judge(ev[0]) || back;
+        for (const ev of f.on) judge(ev[0]);
       }
 
-      if (!f.held) { if (back) spendHeld(); return; }
+      if (!f.held) return;
       const down = f.held;
       for (let i = 0; i < down.length; i++) held.add(down[i]);
       if (held.size !== down.length) {
@@ -855,8 +876,6 @@ export function createGhost(payload, opts = {}) {
           if (!set.has(midi)) { held.delete(midi); spent.delete(midi); }
         }
       }
-      // The key that sent it back is still down, and must not open the first chord for free.
-      if (back) spendHeld();
     },
 
     /* The 1 Hz heartbeat carries the engine's own held set. This is the line that

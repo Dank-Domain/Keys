@@ -1544,6 +1544,8 @@ export function stopGhost() {
   ghostModel = null;
   roll?.setGhost(null);
   ctx.kb.setGhost([]);
+  ctx.kb.setMarks('need', []);
+  $('#ghost-missed')?.setAttribute('hidden', '');
   document.body.classList.remove('is-ghosting');
   for (const id of ['#ghost-song', '#ghost-close', '#ghost-scrub', '#ghost-goto']) {
     $(id)?.setAttribute('hidden', '');
@@ -1591,6 +1593,18 @@ function paintHud() {
   const put = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
   put('#hud-bar', String(g.bar()));
   put('#hud-bars', `of ${g.bars()}`);
+  const miss = $('#ghost-missed');
+  const r = g.review;
+  if (miss) {
+    miss.hidden = !r;
+    if (r && miss.dataset.for !== String(r.until)) {
+      miss.dataset.for = String(r.until);
+      const want = h('b', null, r.want.map(noteName).join(' + ') || '—');
+      miss.replaceChildren(...(r.why === 'wrong note'
+        ? [r.ahead ? 'Next was ' : 'Needed ', want, `  —  you played ${noteName(r.played)}`]
+        : [want, r.why === 'late' ? ' was late' : ' was early']));
+    }
+  }
   const s = g.score;
   const loop = $('#hud-loop');
   loop.hidden = !g.looping;
@@ -1732,6 +1746,7 @@ function paintGhost() {
      this against the live set and reuses a spare, so re-sending an unchanged array
      costs a Set walk and touches no DOM. */
   ctx.kb.setGhost(g.pending());
+  ctx.kb.setMarks('need', g.review ? g.review.want : []);
   paintSheet();
 }
 
