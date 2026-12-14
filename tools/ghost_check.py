@@ -521,6 +521,23 @@ const piece = (notes, measures) => ({
   run(c, 2);
   ok('strict with Wait on goes back too', c.waiting && c.pending().join() === '64', c.pending().join());
 
+  // Three forgiven, the fourth restarts; a lap starts the count afresh.
+  const a = make({ strictNote: true, allow: 3 });
+  const lap = () => { a.setWait(false); a.setHands('R'); a.setLoopBars(1, 1); a.seek(4); a.play(); run(a, 0.05); };
+  lap();
+  for (let k = 0; k < 3; k++) { run(a, 0.3); hit(a, 90); }
+  ok('allowing 3: three mistakes play on', !a.review && a.slips === 3 && a.nowQ > 4.9, `slips=${a.slips} nowQ=${a.nowQ}`);
+  run(a, 0.3); hit(a, 91);
+  ok('...and the fourth restarts', !!a.review); run(a, 1.6);
+  ok('...with the count back to none', near(a.nowQ, 4) && a.slips === 0, `nowQ=${a.nowQ} slips=${a.slips}`);
+  lap(); run(a, 0.3); hit(a, 90); hit(a, 91);
+  ok('one fumble of two keys uses up one', a.slips === 1, `slips=${a.slips}`);
+  run(a, 3.8);
+  ok('going round again forgives them', a.slips === 0 && a.nowQ < 5, `slips=${a.slips} nowQ=${a.nowQ}`);
+  lap(); run(a, 1.5); hit(a, 65);
+  ok('a kind that is switched off does not count', a.slips === 0 && a.score.streak === 0, `slips=${a.slips}`);
+  ok('the allowance stays sensible', a.setAllow(-4) === 0 && a.setAllow('x') === 0 && a.setAllow(99) === 20);
+
   // A whole lap played right, the first note of the next one struck early.
   const l = make({ strictNote: true, strictTime: true });
   l.setWait(false); l.setHands('R'); l.setLoopBars(1, 1); l.seek(4); l.play();

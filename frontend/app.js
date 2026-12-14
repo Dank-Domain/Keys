@@ -1180,6 +1180,7 @@ export function startGhost(payload, meta = {}, { sheet = false } = {}) {
     high: inst.high,
     strictNote: ctx.state?.settings?.ui?.ghost_strict_note === true,
     strictTime: ctx.state?.settings?.ui?.ghost_strict_time === true,
+    allow: ctx.state?.settings?.ui?.ghost_allow,
     best: ctx.state?.settings?.ui?.ghost_best?.[meta.title || payload.title] || 0,
     onChange: paintGhost,
     onScore: paintHud,
@@ -1612,6 +1613,10 @@ function paintHud() {
     put('#hud-loop', `Loop ${g.bar(g.loopA)}–${g.bar(g.loopB - 1e-4)}`
       + (s.why ? ` · ${s.why}` : s.laps ? ` · ${s.laps} clean` : ''));
   }
+  // Only where there is an allowance to spend, and something switched on to spend it.
+  const counting = g.looping && g.allow > 0 && !listening && (g.strictNote || (g.strictTime && !g.wait));
+  $('#hud-slips').hidden = !counting;
+  if (counting) put('#hud-slips', `Mistakes ${Math.min(g.slips, g.allow)} of ${g.allow}`);
   const show = ctx.state?.settings?.ui?.ghost_score !== false && s.started && !listening;
   $('#hud-score').hidden = !show;
   if (show) {
@@ -1626,6 +1631,8 @@ function paintGhost() {
   if (!g || !$('#ghost-play')) return;
   paintHud();
   if (!g.playing) saveBest();
+  const allow = $('#ghost-allow');
+  if (allow && document.activeElement !== allow) allow.value = String(g.allow);
   for (const [id, on] of [['#ghost-strict [data-strict=note]', g.strictNote],
                           ['#ghost-strict [data-strict=time]', g.strictTime && !g.wait],
                           ['#ghost-score', ctx.state?.settings?.ui?.ghost_score !== false]]) {
@@ -1896,9 +1903,10 @@ function cancelRollField() {
   const el = document.activeElement;
   if (!ghostModel) return false;
   if (performance.now() - fieldEscAt < 250) return true;
-  if (!['ghost-bar-in', 'ghost-loop-from', 'ghost-loop-to'].includes(el?.id)) return false;
+  if (!['ghost-bar-in', 'ghost-loop-from', 'ghost-loop-to', 'ghost-allow'].includes(el?.id)) return false;
   fieldEscAt = performance.now();
   if (el.id === 'ghost-bar-in') closeGoto();
+  else if (el.id === 'ghost-allow') { el.value = String(ghostModel.allow); el.blur(); }
   else { loopDirty = false; el.blur(); paintGhost(); }
   return true;
 }
@@ -2006,6 +2014,24 @@ $('#ghost-strict')?.addEventListener('click', (e) => {
   } else if (on && !g.looping) toast('on — it works once you set a loop', 'good', 3200);
   api.post('/api/settings', { ui }).catch(() => {});
   if (ctx.state?.settings?.ui) Object.assign(ctx.state.settings.ui, ui);
+});
+$('#ghost-allow')?.addEventListener('change', (e) => {
+  if (!ghostModel) return;
+  const n = ghostModel.setAllow(e.target.value);
+  e.target.value = String(n);
+  api.post('/api/settings', { ui: { ghost_allow: n } }).catch(() => {});
+  if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_allow = n;
+});
+$('#ghost-allow')?.addEventListener('keydown', (e) => {
+  // Enter leaves the field, which applies it; Esc puts the old number back first. Kept
+  // from the global Esc chain for the same reason as the loop fields.
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  e.stopPropagation();
+  fieldEscAt = performance.now();
+  e.target.value = String(ghostModel?.allow ?? 0);
+  e.target.blur();
 });
 $('#ghost-score')?.addEventListener('click', () => {
   const on = ctx.state?.settings?.ui?.ghost_score === false;

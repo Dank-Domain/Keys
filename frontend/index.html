@@ -197,6 +197,9 @@
                 title="A key the song does not ask for starts the loop again.">Wrong note</button>
         <button class="btn" data-strict="time" aria-pressed="false"
                 title="The right key, too early or too late, starts the loop again. Needs Wait off: with it on, the song waits for you and nothing is late.">Bad timing</button>
+        <label for="ghost-allow">Mistakes allowed</label>
+        <input type="number" class="rollbar__num" id="ghost-allow" min="0" max="20" step="1" value="0"
+               title="How many mistakes each time round before the loop starts again. 0 restarts on the first; 3 forgives three and restarts on the fourth.">
       </span>
       <span class="rollbar__hands" id="ghost-hands" role="group" aria-label="Which hand">
         <button class="btn is-on" data-hands="both">Both</button>
@@ -249,6 +252,7 @@
   <div class="hud" id="ghost-hud" hidden>
     <div class="hud__bar"><span class="hud__label">Bar</span><span class="hud__now" id="hud-bar">1</span><span class="hud__of" id="hud-bars"></span></div>
     <div class="hud__loop" id="hud-loop" hidden></div>
+    <div class="hud__loop" id="hud-slips" hidden></div>
     <div class="hud__score" id="hud-score" hidden>
       <div><span class="hud__label">In a row</span><span class="hud__streak" id="hud-streak">0</span></div>
       <div class="hud__small" id="hud-more"></div>

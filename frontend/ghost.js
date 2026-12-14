@@ -150,6 +150,9 @@ function tempoMap(marks, base) {
   };
 }
 
+const MAX_ALLOW = 20;
+const clampAllow = (n) => Math.max(0, Math.min(MAX_ALLOW, Math.round(+n) || 0));
+
 const DEFAULT_BPM = 100;
 const MIN_BPM = 20;
 const MAX_BPM = 240;
@@ -272,6 +275,8 @@ export function createGhost(payload, opts = {}) {
        piece does not ask for, and a key it does ask for struck early or late. */
     strictNote: !!opts.strictNote,
     strictTime: !!opts.strictTime,
+    allow: clampAllow(opts.allow),      // how many of those a lap forgives first
+    slips: 0,                           // ...and how many this lap has had
     /* The mistake being shown before the section restarts, or null: the notes that were
        wanted, what was played, and which kind it was. The clock stands still meanwhile. */
     review: null,
@@ -323,6 +328,7 @@ export function createGhost(payload, opts = {}) {
   let mi = 0;                       // the first gate not yet settled as played or missed
   let clock = 0;                    // seconds of play, for the two timers below
   let deafUntil = 0;                // a fumble is several keys; it restarts once
+  let slipAt = -1;                  // ...and uses up one of the lap's allowance
   /* After a restart the clock stands at A until you play its first note. Moving off at once
      would make that note the easiest one to mistime, and the section a trap. */
   let poised = false;
@@ -338,6 +344,10 @@ export function createGhost(payload, opts = {}) {
      `gate` is what should have been played; advance() restarts once it has been seen. */
   function sendBack(on, why, gate, midi) {
     if (!on || !model.looping || model.nowQ < model.loopA - GATE_EPS || model.nowQ >= model.loopB) return;
+    if (clock - slipAt < 0.2) return;
+    slipAt = clock;
+    model.slips++;
+    if (model.slips <= model.allow) return;
     const need = gate ? required(gate) : new Set();
     const notes = gate ? gate.notes.filter((n) => need.has(n.midi)
       && (why === 'wrong note' ? !got.has(n) : n.midi === midi)) : [];
@@ -691,6 +701,8 @@ export function createGhost(payload, opts = {}) {
     ahead.clear();
     poised = false;
     model.review = null;
+    model.slips = 0;
+    slipAt = -1;
     lapWhole = model.looping && Math.abs(model.nowQ - model.loopA) < 1e-6;
     spendHeld();
     lastBar = barIndex(here());
@@ -790,6 +802,8 @@ export function createGhost(payload, opts = {}) {
       onChange();
       return model[key];
     },
+    /* Mistakes a lap forgives before it restarts. 0 is the first one. */
+    setAllow(n) { model.allow = clampAllow(n); onChange(); return model.allow; },
     setJudging(on) { model.judging = !!on; onChange(); return model.judging; },
 
     setExpression(on) {
