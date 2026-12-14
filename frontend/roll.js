@@ -488,6 +488,14 @@ export function createRoll(container) {
         ctx2d.moveTo(0, y);
         ctx2d.lineTo(W, y);
         ctx2d.stroke();
+        // Its number, at the right-hand end of its line, so the bar falling toward you
+        // is one you can name. The big readout says where you ARE; these say what is next.
+        ctx2d.fillStyle = palette.hot;
+        ctx2d.globalAlpha = 0.5;
+        ctx2d.font = '600 12px system-ui, sans-serif';
+        ctx2d.textAlign = 'right';
+        ctx2d.textBaseline = 'bottom';
+        ctx2d.fillText(String(m.number), W - 12, y - 4);
       }
 
       /* Derived from THIS measure's own signature and clipped to its own end, never

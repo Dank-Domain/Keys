@@ -1151,6 +1151,7 @@ export function setVolume(percent, { persist = true } = {}) {
    this is arithmetic and pixels. That is what lets a play-along keep working with no
    SoundFont and no audio device. */
 let ghostModel = null;
+let bestSaved = 0;            // the longest streak on this song that settings already has
 let loopDirty = false;        // the loop-bars fields hold something typed, not yet applied
 
 export function ghostArmed() { return !!ghostModel; }
@@ -1177,8 +1178,12 @@ export function startGhost(payload, meta = {}, { sheet = false } = {}) {
     // bass line quietly deleted.
     low: inst.low,
     high: inst.high,
+    strict: ctx.state?.settings?.ui?.ghost_strict === true,
+    best: ctx.state?.settings?.ui?.ghost_best?.[meta.title || payload.title] || 0,
     onChange: paintGhost,
+    onScore: paintHud,
   });
+  bestSaved = ghostModel.score.best;
   ghostModel.setTempo(meta.tempo || payload.tempo || 100);
   ghostModel.setHands(ctx.state?.settings?.ui?.ghost_hands || 'both');
   // Said out loud, once, because the app has just changed the piece on your behalf.
@@ -1514,6 +1519,7 @@ function setListen(on) {
   if (on && (!g || !sheetScoreId)) return;
   if (on === listening) return;
   listening = on;
+  g?.setJudging(!on);          // the piece playing itself is not you playing it
   // Nothing is playing yet when Listen turns on, so there is no pause to send.
   listenSent = on ? 'paused' : '';
   if (on) {
@@ -1532,6 +1538,8 @@ export function stopGhost() {
   if (!ghostModel) return;
   setListen(false);
   ghostModel.pause();
+  saveBest();
+  $('#ghost-hud')?.setAttribute('hidden', '');
   ghostModel = null;
   roll?.setGhost(null);
   ctx.kb.setGhost([]);
@@ -1562,9 +1570,52 @@ export function stopGhost() {
   if (read) read.textContent = '';
 }
 
+/* A new longest streak, kept per song. Written when the playing stops rather than per
+   note: a streak that is still growing would otherwise be a file write every keystroke. */
+function saveBest() {
+  const g = ghostModel;
+  if (!g || g.score.best <= bestSaved) return;
+  bestSaved = g.score.best;
+  const ui = ctx.state?.settings?.ui;
+  if (ui) ui.ghost_best = { ...(ui.ghost_best || {}), [g.title]: bestSaved };
+  api.post('/api/settings', { ui: { ghost_best: { [g.title]: bestSaved } } }).catch(() => {});
+}
+
+/* The readout beside the roll. Plain text that changes; nothing here animates. */
+function paintHud() {
+  const g = ghostModel;
+  const hud = $('#ghost-hud');
+  if (!g || !hud) return;
+  hud.hidden = false;
+  const put = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
+  put('#hud-bar', String(g.bar()));
+  put('#hud-bars', `of ${g.bars()}`);
+  const s = g.score;
+  const loop = $('#hud-loop');
+  loop.hidden = !g.looping;
+  if (g.looping) {
+    put('#hud-loop', `Loop ${g.bar(g.loopA)}–${g.bar(g.loopB - 1e-4)}`
+      + (s.laps ? ` · ${s.laps} clean` : ''));
+  }
+  const show = ctx.state?.settings?.ui?.ghost_score !== false && s.started && !listening;
+  $('#hud-score').hidden = !show;
+  if (show) {
+    put('#hud-streak', String(s.streak));
+    const all = s.hits + s.wrong + s.missed;
+    put('#hud-more', `Best ${s.best} · ${all ? Math.floor((s.hits / all) * 100) : 0}% right`);
+  }
+}
+
 function paintGhost() {
   const g = ghostModel;
   if (!g || !$('#ghost-play')) return;
+  paintHud();
+  if (!g.playing) saveBest();
+  for (const [id, on] of [['#ghost-strict', g.strict],
+                          ['#ghost-score', ctx.state?.settings?.ui?.ghost_score !== false]]) {
+    $(id)?.setAttribute('aria-pressed', String(on));
+    $(id)?.classList.toggle('is-on', on);
+  }
 
   $('#ghost-play').textContent = g.playing ? 'Pause' : 'Play';
   $('#ghost-play').classList.toggle('is-on', g.playing);
@@ -1921,6 +1972,19 @@ $('#ghost-wait')?.addEventListener('click', () => {
   const on = ghostModel.setWait(!ghostModel.wait);
   api.post('/api/settings', { ui: { ghost_wait: on } }).catch(() => {});
   if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_wait = on;
+});
+$('#ghost-strict')?.addEventListener('click', () => {
+  if (!ghostModel) return;
+  const on = ghostModel.setStrict(!ghostModel.strict);
+  if (on && !ghostModel.looping) toast('on — set a loop, and a wrong key will start it again', 'good', 3200);
+  api.post('/api/settings', { ui: { ghost_strict: on } }).catch(() => {});
+  if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_strict = on;
+});
+$('#ghost-score')?.addEventListener('click', () => {
+  const on = ctx.state?.settings?.ui?.ghost_score === false;
+  if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_score = on;
+  api.post('/api/settings', { ui: { ghost_score: on } }).catch(() => {});
+  paintGhost();
 });
 $('#ghost-expression')?.addEventListener('click', () => {
   if (!ghostModel) return;

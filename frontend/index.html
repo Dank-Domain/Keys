@@ -191,6 +191,8 @@
         <button class="btn" id="ghost-loop-apply" title="Loop from the top of the first bar to the end of the last (Enter).">Apply</button>
       </span>
       <button class="btn" id="ghost-loop-bar" title="Loop the bar you are in.">Loop this bar</button>
+      <button class="btn" id="ghost-strict" aria-pressed="false"
+              title="While a section is looping, pressing a wrong key starts it again from the top. Late or missed notes do not.">Restart on wrong note</button>
       <span class="rollbar__hands" id="ghost-hands" role="group" aria-label="Which hand">
         <button class="btn is-on" data-hands="both">Both</button>
         <button class="btn" data-hands="R">R</button>
@@ -212,6 +214,8 @@
       </label>
       <button class="btn" id="ghost-expression" aria-pressed="true" hidden
               title="This song speeds up or slows down in places. On: follow it, at whatever Tempo you set. Off: one steady tempo, for learning the notes.">Tempo changes</button>
+      <button class="btn" id="ghost-score" aria-pressed="true"
+              title="Show how many notes in a row you have played right, beside the roll.">Streak</button>
     </span>
     <label class="field rollbar__knob" title="How far ahead you can see. Nothing to do with the music.">
       <span class="field__label"><span>Speed</span><span class="field__value" id="roll-speed-live">100</span></span>
@@ -232,6 +236,17 @@
       <div class="rollbar__section" id="ghost-section"></div>
       <!-- Which bar is under the pointer, so a scrub is aimed rather than guessed. -->
       <div class="rollbar__tip" id="ghost-scrub-tip" hidden></div>
+    </div>
+  </div>
+
+  <!-- Where you are and how it is going. Outside the bar because the bar fades with the
+       mouse, which is exactly when you are playing and need this. It never flashes. -->
+  <div class="hud" id="ghost-hud" hidden>
+    <div class="hud__bar"><span class="hud__label">Bar</span><span class="hud__now" id="hud-bar">1</span><span class="hud__of" id="hud-bars"></span></div>
+    <div class="hud__loop" id="hud-loop" hidden></div>
+    <div class="hud__score" id="hud-score" hidden>
+      <div><span class="hud__label">In a row</span><span class="hud__streak" id="hud-streak">0</span></div>
+      <div class="hud__small" id="hud-more"></div>
     </div>
   </div>
 

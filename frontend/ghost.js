@@ -217,6 +217,10 @@ export function createGhost(payload, opts = {}) {
 
   const written = tempoMap(payload.tempos, +payload.tempo);
 
+  // Told about every judged note. Apart from onChange because a full repaint of the bar
+  // per keystroke is work the frame path should not be doing.
+  const onScore = typeof opts.onScore === 'function' ? opts.onScore : () => {};
+
   const onChange = typeof opts.onChange === 'function' ? opts.onChange : () => {};
 
   const model = {
@@ -259,6 +263,13 @@ export function createGhost(payload, opts = {}) {
     /* Whether the file writes tempo changes at all, and whether they are followed.
        `bpm` and `qps` stay the MAIN tempo either way: the roll is drawn from qps, so
        a ritardando makes the notes fall slower instead of rescaling the picture. */
+    /* How it is going, for the small readout beside the roll. A streak is notes in a row
+       with no wrong key and nothing missed; `best` is the longest, carried in from last
+       time. `laps` counts times round the section without a slip. */
+    score: { hits: 0, wrong: 0, missed: 0, streak: 0, best: opts.best | 0, laps: 0, started: false },
+    judging: true,                // off while Listen plays the piece for you
+    strict: !!opts.strict,        // a wrong key sends the section back to its start
+
     hasExpression: !!written,
     expression: !!written && opts.expression !== false,
   };
@@ -289,6 +300,104 @@ export function createGhost(payload, opts = {}) {
      no gate has consumed yet is simply unspent -- which is the case the timestamp
      version got wrong. */
   const spent = new Set();
+
+  /* --- keeping score ---------------------------------------------------------
+     A key is RIGHT when the piece asks this hand for it about now, WRONG when nothing
+     near the playhead has it at all, and neither when it is merely not yours to play (the
+     muted hand's note, or one you already had). Only wrong keys send a strict section
+     back: a late or missed note breaks the streak, but restarting on one would trap you,
+     because the first note after a restart is the easiest one to miss. */
+  const HIT_S = 0.25;               // how early or late still counts, in seconds
+  const got = new Set();            // notes already played on this pass
+  const ahead = new Set();          // ...and the next lap's first ones, played just before the wrap
+  let mi = 0;                       // the first gate not yet settled as played or missed
+  let clock = 0;                    // seconds of play, for the two timers below
+  let deafUntil = 0;                // a fumble is several keys; it restarts once
+  let holdFor = 0;                  // a breath before a restarted section moves off
+  let lapWhole = false;             // this lap began at A and has had no slip
+
+  const reach = () => HIT_S * model.qps * (model.expression ? written.ratio(model.nowQ) : 1);
+  const unplayed = (gate) => {
+    const need = required(gate);
+    return gate.notes.filter((n) => need.has(n.midi) && !got.has(n)).length;
+  };
+
+  function slip() {
+    model.score.streak = 0;
+    lapWhole = false;
+  }
+
+  /* Everything before `q` that is still unplayed has been missed. Only once you have
+     started: watching a piece go by is not failing it. */
+  function settle(q) {
+    let n = 0;
+    for (; mi < gates.length && gates[mi].at < q; mi++) n += unplayed(gates[mi]);
+    if (!n || !model.score.started || !model.judging) return;
+    model.score.missed += n;
+    slip();
+    onScore();
+  }
+
+  /* One key struck. True when it sent the section back to its start. */
+  function judge(midi) {
+    if (!model.playing || !model.judging || clock < deafUntil) return false;
+    const r = reach();
+    const near = [];
+    let i = gi;
+    while (i > 0 && gates[i - 1].at >= model.nowQ - r) i--;
+    for (; i < gates.length && gates[i].at <= model.nowQ + r; i++) near.push(gates[i]);
+    // Waiting for a chord makes it due however far off it is, and playing it early makes
+    // the one after it due.
+    if (model.wait && gi < gates.length) {
+      if (!near.includes(gates[gi])) near.push(gates[gi]);
+      const next = gates[gi + 1];
+      if (next && !near.includes(next) && !unplayed(gates[gi])) near.push(next);
+    }
+    // Round a loop the two ends are neighbours: A's first notes can be struck a hair before
+    // the wrap, and the last ones a hair after it. Neither is a mistake.
+    const tail = [];
+    let early = null;
+    if (model.looping && model.nowQ < model.loopB) {
+      if (model.nowQ + r >= model.loopB) {
+        early = gates.filter((g) => g.at >= model.loopA - GATE_EPS && g.at <= model.loopA + r);
+        near.push(...early);
+      }
+      if (model.nowQ - r <= model.loopA) {
+        tail.push(...gates.filter((g) => g.at >= model.loopB - r && g.at < model.loopB));
+      }
+    }
+    const s = model.score;
+    for (const gate of near) {
+      if (!required(gate).has(midi)) continue;
+      const next = !!early && early.includes(gate);
+      const fresh = gate.notes.filter((n) => n.midi === midi && !(next ? ahead : got).has(n));
+      if (!fresh.length) continue;
+      for (const n of fresh) (next ? ahead : got).add(n);
+      s.started = true;
+      s.hits++;
+      s.streak++;
+      if (s.streak > s.best) s.best = s.streak;
+      onScore();
+      return false;
+    }
+    if ([...near, ...tail].some((gate) => gate.notes.some((n) => n.midi === midi))) return false;
+    s.started = true;
+    s.wrong++;
+    slip();
+    const back = model.strict && model.looping
+      && model.nowQ >= model.loopA - GATE_EPS && model.nowQ < model.loopB;
+    if (back) {
+      seek(model.loopA, GATE_EPS);
+      deafUntil = clock + 0.25;
+      holdFor = model.wait ? 0 : 0.6;
+    }
+    onScore();
+    return back;
+  }
+
+  function freshScore() {
+    Object.assign(model.score, { hits: 0, wrong: 0, missed: 0, streak: 0, laps: 0, started: false });
+  }
 
   /* Which notes of a gate this hand actually has to play. A gate the muted hand owns
      entirely comes back empty and is passed straight through, which is what makes
@@ -415,6 +524,8 @@ export function createGhost(payload, opts = {}) {
        tempo on a different monitor, while the readout confidently prints 120. Draining
        `left` in a loop also lets several gates pass in one frame, which is what a muted
        hand's auto-passed gates need. */
+    clock += dt;
+    if (holdFor > 0) { holdFor -= dt; return; }
     let left = dt * model.qps;
 
     while (left > 0) {
@@ -438,11 +549,15 @@ export function createGhost(payload, opts = {}) {
          Clear. */
       if (roomB <= room && left >= roomB) {
         left -= roomB;
+        if (!model.wait) settle(model.loopB - GATE_EPS);
+        if (lapWhole && model.score.started && model.judging) { model.score.laps++; onScore(); }
         /* seek() IS the wrap. It re-arms the gate index, bumps `seq` so the roll's
            forward-only cursors rebuild, and spends what is held -- which is what stops
            a section that begins and ends on the same pitch from having its first gate
            opened for free by the hand you finished the last lap with. */
+        const carried = [...ahead];
         seek(model.loopA, GATE_EPS);
+        for (const n of carried) got.add(n);
         continue;                     // and the rest of the step is played from A
       }
 
@@ -479,9 +594,11 @@ export function createGhost(payload, opts = {}) {
       // mid-piece stops at the next chord rather than rewinding to an old one.
       while (gi < gates.length && gates[gi].at <= model.nowQ) gi++;
     }
+    if (model.wait) mi = Math.max(mi, gi); else settle(model.nowQ - reach());
 
     if (model.nowQ >= total) {
       model.nowQ = total;
+      if (!model.wait) settle(Infinity);
       model.playing = false;
       model.finished = true;
       onChange();
@@ -511,6 +628,11 @@ export function createGhost(payload, opts = {}) {
     let i = 0;
     while (i < gates.length && gates[i].at < model.nowQ - slack) i++;
     arm(i);
+    mi = i;
+    got.clear();
+    ahead.clear();
+    holdFor = 0;
+    lapWhole = model.looping && Math.abs(model.nowQ - model.loopA) < 1e-6;
     spendHeld();
     lastBar = barIndex(here());
     onChange();
@@ -560,6 +682,7 @@ export function createGhost(payload, opts = {}) {
        in the middle of you working something out. */
     skip() {
       if (gi >= gates.length) return false;
+      if (model.score.started && unplayed(gates[gi])) { slip(); onScore(); }
       consume(gates[gi]);            // treat it as played, so held keys do not re-open it
       arm(gi + 1);
       model.waiting = false;
@@ -584,7 +707,7 @@ export function createGhost(payload, opts = {}) {
     },
 
     play() {
-      if (model.finished) seek(0);
+      if (model.finished) { seek(0); freshScore(); }
       model.playing = true;
       spendHeld();
       onChange();
@@ -598,6 +721,10 @@ export function createGhost(payload, opts = {}) {
       onChange();
       return model.bpm;
     },
+
+    /* A wrong key inside a looping section starts it again. */
+    setStrict(on) { model.strict = !!on; onChange(); return model.strict; },
+    setJudging(on) { model.judging = !!on; onChange(); return model.judging; },
 
     setExpression(on) {
       model.expression = model.hasExpression && !!on;
@@ -668,9 +795,13 @@ export function createGhost(payload, opts = {}) {
          stays spent. The gate then refuses a note you demonstrably played. `on` is the
          one field that means "struck" and cannot mean anything else; `off` is the
          field that must never be trusted, because pedal-decay fades ride in it. */
-      if (f.on) for (const ev of f.on) spent.delete(ev[0]);
+      let back = false;
+      if (f.on) {
+        for (const ev of f.on) spent.delete(ev[0]);
+        for (const ev of f.on) back = judge(ev[0]) || back;
+      }
 
-      if (!f.held) return;
+      if (!f.held) { if (back) spendHeld(); return; }
       const down = f.held;
       for (let i = 0; i < down.length; i++) held.add(down[i]);
       if (held.size !== down.length) {
@@ -679,6 +810,8 @@ export function createGhost(payload, opts = {}) {
           if (!set.has(midi)) { held.delete(midi); spent.delete(midi); }
         }
       }
+      // The key that sent it back is still down, and must not open the first chord for free.
+      if (back) spendHeld();
     },
 
     /* The 1 Hz heartbeat carries the engine's own held set. This is the line that
@@ -773,6 +906,7 @@ export function createGhost(payload, opts = {}) {
        the section can sit a hair before it. Restart and "play the section I just set"
        both mean this, so they share it rather than each seeking A bare. */
     restart() {
+      if (!model.looping) freshScore();
       seek(model.looping ? model.loopA : 0, GATE_EPS);
     },
   });

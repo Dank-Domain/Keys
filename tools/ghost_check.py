@@ -423,6 +423,81 @@ const piece = (notes, measures) => ({
   ok('a loop inside the slow part wraps in time', near(l.nowQ, 5, 1e-5), `nowQ=${l.nowQ}`);
 }
 
+/* -- 9aa. keeping score, and the strict loop ------------------------------ */
+{
+  const bars = [0, 4, 8].map((onset, i) => ({ number: i + 1, onset, beats: 4, beat_type: 4 }));
+  // One note a beat, C4 up by semitones, left hand an octave and a half below on each bar.
+  const notes = [];
+  for (let q = 0; q < 12; q++) notes.push([q, 1, 60 + q, 1]);
+  for (const q of [0, 4, 8]) notes.push([q, 4, 40 + q, 2]);
+  const make = (opts = {}) => {
+    const g = createGhost(piece(notes, bars), opts);
+    g.setTempo(60);                                   // one beat a second
+    return g;
+  };
+  const hit = (g, midi) => { g.frame({ on: [[midi, 80]], held: [midi] }); g.frame({ held: [] }); };
+  const run = (g, secs) => { for (let f = 0; f < Math.round(secs * 60); f++) g.advance(1 / 60); };
+
+  const g = make({ best: 2 });
+  g.setHands('R'); g.play(); run(g, 0.1);
+  g.frame({ on: [[60, 80]], held: [60] }); run(g, 0.1); g.frame({ held: [] });
+  run(g, 2);                                          // waiting at beat 1
+  hit(g, 61);
+  ok('right notes count in a row', g.score.streak === 2 && g.score.hits === 2, JSON.stringify(g.score));
+  g.seek(4); hit(g, 44);
+  ok("the muted hand's note is neither right nor wrong",
+     g.score.wrong === 0 && g.score.hits === 2 && g.score.streak === 2, JSON.stringify(g.score));
+
+  const w = make({ best: 5 });
+  w.setHands('R'); w.setLoopBars(1, 1); w.seek(4); w.play(); run(w, 0.05);
+  w.frame({ on: [[64, 80]], held: [64] }); run(w, 0.5);
+  hit(w, 90);
+  ok('a wrong key breaks the streak and keeps the best',
+     w.score.streak === 0 && w.score.wrong === 1 && w.score.best === 5, JSON.stringify(w.score));
+  ok('...and by itself does not move the loop', w.nowQ > 4, `nowQ=${w.nowQ}`);
+
+  const s = make({ strict: true });
+  s.setWait(false); s.setHands('R'); s.setLoopBars(1, 1); s.seek(4); s.play(); run(s, 2.1);
+  hit(s, 66);
+  ok('a right key mid-loop carries on', near(s.nowQ, 6.1, 0.02), `nowQ=${s.nowQ}`);
+  hit(s, 90); hit(s, 91);
+  ok('strict: a wrong key goes back to the top of the loop', near(s.nowQ, 4), `nowQ=${s.nowQ}`);
+  ok('...and one fumble of two keys counts once', s.score.wrong === 1, JSON.stringify(s.score));
+  run(s, 0.5);
+  ok('...with a breath before it moves', near(s.nowQ, 4), `nowQ=${s.nowQ}`);
+  run(s, 1.1);
+  ok('...a late or missed note does not restart it', s.nowQ > 4.9 && s.score.missed > 0,
+     `nowQ=${s.nowQ} missed=${s.score.missed}`);
+  s.clearLoop(); const at = s.nowQ; hit(s, 90);
+  ok('...and nothing restarts without a loop', near(s.nowQ, at));
+
+  // The key that sent it back is still down, and is the loop's own first note.
+  const c = make({ strict: true });
+  c.setHands('R'); c.setLoopBars(1, 1); c.seek(4); c.play(); run(c, 0.05);
+  c.frame({ on: [[64, 80]], held: [64] }); run(c, 0.2); c.frame({ held: [] }); run(c, 1.2);                              // now held at beat 5, wanting 65
+  hit(c, 90); run(c, 0.4);
+  ok('strict with Wait on goes back too', c.waiting && c.pending().join() === '64', c.pending().join());
+
+  // A whole lap played right, the first note of the next one struck early.
+  const l = make({ strict: true });
+  l.setWait(false); l.setHands('R'); l.setLoopBars(1, 1); l.seek(4); l.play();
+  for (const m of [64, 65, 66, 67]) { run(l, 0.05); hit(l, m); run(l, 0.95); }
+  run(l, 0.05);
+  ok('a clean lap is counted', l.score.laps === 1 && l.score.streak === 4, JSON.stringify(l.score));
+  hit(l, 64); run(l, 1); hit(l, 65); run(l, 1); hit(l, 66); run(l, 1); hit(l, 67);
+  run(l, 0.8); hit(l, 64);
+  ok("the next lap's first note, a hair early, is right", l.score.wrong === 0 && l.score.streak === 9
+     && l.nowQ > 7, `nowQ=${l.nowQ} ${JSON.stringify(l.score)}`);
+  run(l, 0.6);
+  ok('...and is not then missed', l.score.missed === 0 && l.score.laps === 2, JSON.stringify(l.score));
+
+  const q = make();
+  q.setWait(false); q.play(); run(q, 3);
+  ok('watching a piece go by is not missing it', q.score.missed === 0 && !q.score.started);
+  q.setJudging(false); hit(q, 90);
+  ok('nothing is judged while Listen plays', q.score.wrong === 0);
+}
+
 /* -- 9b. the tempo holds in WAIT MODE, at any frame rate -------------------- */
 /* The mode that ships on by default, timed -- which the checks above deliberately do
    NOT do, because they all turn wait off first. That gap let a real bug ship: landing
