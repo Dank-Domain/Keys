@@ -456,30 +456,60 @@ const piece = (notes, measures) => ({
      w.score.streak === 0 && w.score.wrong === 1 && w.score.best === 5, JSON.stringify(w.score));
   ok('...and by itself does not move the loop', w.nowQ > 4, `nowQ=${w.nowQ}`);
 
-  const s = make({ strict: true });
+  const s = make({ strictNote: true });
   s.setWait(false); s.setHands('R'); s.setLoopBars(1, 1); s.seek(4); s.play(); run(s, 2.1);
   hit(s, 66);
   ok('a right key mid-loop carries on', near(s.nowQ, 6.1, 0.02), `nowQ=${s.nowQ}`);
   hit(s, 90); hit(s, 91);
   ok('strict: a wrong key goes back to the top of the loop', near(s.nowQ, 4), `nowQ=${s.nowQ}`);
   ok('...and one fumble of two keys counts once', s.score.wrong === 1, JSON.stringify(s.score));
-  run(s, 0.5);
-  ok('...with a breath before it moves', near(s.nowQ, 4), `nowQ=${s.nowQ}`);
-  run(s, 1.1);
-  ok('...a late or missed note does not restart it', s.nowQ > 4.9 && s.score.missed > 0,
-     `nowQ=${s.nowQ} missed=${s.score.missed}`);
+  run(s, 5);
+  ok('...and it stands there, lit, until you play', near(s.nowQ, 4) && s.waiting && s.pending().join() === '64',
+     `nowQ=${s.nowQ} ${s.pending()}`);
+  hit(s, 64); run(s, 1.5);
+  ok('...then moves off with you', near(s.nowQ, 5.5, 0.03) && !s.waiting, `nowQ=${s.nowQ}`);
+  hit(s, 65);
+  ok('wrong-note only: a late note does not restart it', near(s.nowQ, 5.5, 0.03) && s.score.wrong === 1,
+     `nowQ=${s.nowQ} ${JSON.stringify(s.score)}`);
+  run(s, 0.1); hit(s, 66);
+  ok('...nor an early one, and it is not called wrong', s.nowQ > 5.5 && s.score.wrong === 1 && s.score.off === 1,
+     `nowQ=${s.nowQ} ${JSON.stringify(s.score)}`);
+
+  // Timing only: the other way round.
+  const t = make({ strictTime: true });
+  const top = () => { run(t, 0.3); t.setWait(false); t.setHands('R'); t.setLoopBars(1, 1); t.seek(4); t.play(); run(t, 0.05); hit(t, 64); };
+  top(); run(t, 1); hit(t, 90);
+  ok('timing only: a wrong key does not restart it', t.nowQ > 5 && t.score.wrong === 1, `nowQ=${t.nowQ}`);
+  hit(t, 65); run(t, 0.5); hit(t, 66);
+  ok('timing only: the right key early does', near(t.nowQ, 4) && t.score.why === 'early',
+     `nowQ=${t.nowQ} ${t.score.why}`);
+  top(); run(t, 1.45); hit(t, 65);
+  ok('...and late does', near(t.nowQ, 4) && t.score.why === 'late', `nowQ=${t.nowQ} ${t.score.why}`);
+  top(); run(t, 1.15); hit(t, 65);
+  ok('...a shade late is still right', t.nowQ > 5 && t.score.streak >= 2, `nowQ=${t.nowQ}`);
+  top(); run(t, 2.5);
+  ok('...and a note never played restarts nothing', t.nowQ > 6 && t.score.missed > 0, `nowQ=${t.nowQ}`);
+  const j = make({ strictTime: true });
+  j.setWait(false); j.setHands('R'); j.setLoopBars(1, 1); j.seek(4); j.play(); run(j, 0.05); hit(j, 64);
+  run(j, 0.6); hit(j, 66);
+  ok('skipping ahead to a later note is wrong, not early', j.score.wrong === 1 && j.score.off === 0,
+     JSON.stringify(j.score));
+  const v = make({ strictNote: true, strictTime: true });
+  v.setHands('R'); v.setLoopBars(1, 1); v.seek(4); v.play(); run(v, 3);
+  v.frame({ on: [[64, 80]], held: [64] }); run(v, 0.2);
+  ok('with Wait on nothing is late', v.score.streak === 1 && v.score.off === 0 && v.nowQ > 4, JSON.stringify(v.score));
   s.clearLoop(); const at = s.nowQ; hit(s, 90);
   ok('...and nothing restarts without a loop', near(s.nowQ, at));
 
   // The key that sent it back is still down, and is the loop's own first note.
-  const c = make({ strict: true });
+  const c = make({ strictNote: true });
   c.setHands('R'); c.setLoopBars(1, 1); c.seek(4); c.play(); run(c, 0.05);
   c.frame({ on: [[64, 80]], held: [64] }); run(c, 0.2); c.frame({ held: [] }); run(c, 1.2);                              // now held at beat 5, wanting 65
   hit(c, 90); run(c, 0.4);
   ok('strict with Wait on goes back too', c.waiting && c.pending().join() === '64', c.pending().join());
 
   // A whole lap played right, the first note of the next one struck early.
-  const l = make({ strict: true });
+  const l = make({ strictNote: true, strictTime: true });
   l.setWait(false); l.setHands('R'); l.setLoopBars(1, 1); l.seek(4); l.play();
   for (const m of [64, 65, 66, 67]) { run(l, 0.05); hit(l, m); run(l, 0.95); }
   run(l, 0.05);

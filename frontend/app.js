@@ -1178,7 +1178,8 @@ export function startGhost(payload, meta = {}, { sheet = false } = {}) {
     // bass line quietly deleted.
     low: inst.low,
     high: inst.high,
-    strict: ctx.state?.settings?.ui?.ghost_strict === true,
+    strictNote: ctx.state?.settings?.ui?.ghost_strict_note === true,
+    strictTime: ctx.state?.settings?.ui?.ghost_strict_time === true,
     best: ctx.state?.settings?.ui?.ghost_best?.[meta.title || payload.title] || 0,
     onChange: paintGhost,
     onScore: paintHud,
@@ -1595,13 +1596,13 @@ function paintHud() {
   loop.hidden = !g.looping;
   if (g.looping) {
     put('#hud-loop', `Loop ${g.bar(g.loopA)}–${g.bar(g.loopB - 1e-4)}`
-      + (s.laps ? ` · ${s.laps} clean` : ''));
+      + (s.why ? ` · ${s.why}` : s.laps ? ` · ${s.laps} clean` : ''));
   }
   const show = ctx.state?.settings?.ui?.ghost_score !== false && s.started && !listening;
   $('#hud-score').hidden = !show;
   if (show) {
     put('#hud-streak', String(s.streak));
-    const all = s.hits + s.wrong + s.missed;
+    const all = s.hits + s.wrong + s.off + s.missed;
     put('#hud-more', `Best ${s.best} · ${all ? Math.floor((s.hits / all) * 100) : 0}% right`);
   }
 }
@@ -1611,7 +1612,8 @@ function paintGhost() {
   if (!g || !$('#ghost-play')) return;
   paintHud();
   if (!g.playing) saveBest();
-  for (const [id, on] of [['#ghost-strict', g.strict],
+  for (const [id, on] of [['#ghost-strict [data-strict=note]', g.strictNote],
+                          ['#ghost-strict [data-strict=time]', g.strictTime && !g.wait],
                           ['#ghost-score', ctx.state?.settings?.ui?.ghost_score !== false]]) {
     $(id)?.setAttribute('aria-pressed', String(on));
     $(id)?.classList.toggle('is-on', on);
@@ -1973,12 +1975,22 @@ $('#ghost-wait')?.addEventListener('click', () => {
   api.post('/api/settings', { ui: { ghost_wait: on } }).catch(() => {});
   if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_wait = on;
 });
-$('#ghost-strict')?.addEventListener('click', () => {
-  if (!ghostModel) return;
-  const on = ghostModel.setStrict(!ghostModel.strict);
-  if (on && !ghostModel.looping) toast('on — set a loop, and a wrong key will start it again', 'good', 3200);
-  api.post('/api/settings', { ui: { ghost_strict: on } }).catch(() => {});
-  if (ctx.state?.settings?.ui) ctx.state.settings.ui.ghost_strict = on;
+$('#ghost-strict')?.addEventListener('click', (e) => {
+  const kind = e.target?.dataset?.strict;
+  const g = ghostModel;
+  if (!kind || !g) return;
+  // Timing means nothing while the song waits for you, so asking for it turns Wait off --
+  // and a lit Wait with Bad timing chosen earlier reads as off, so one press is "on".
+  const on = kind === 'time' ? !(g.strictTime && !g.wait) : !g.strictNote;
+  const ui = { [`ghost_strict_${kind}`]: on };
+  g.setStrict(kind, on);
+  if (kind === 'time' && on && g.wait) {
+    g.setWait(false);
+    ui.ghost_wait = false;
+    toast('Wait is off now, so your timing counts', 'good', 3200);
+  } else if (on && !g.looping) toast('on — it works once you set a loop', 'good', 3200);
+  api.post('/api/settings', { ui }).catch(() => {});
+  if (ctx.state?.settings?.ui) Object.assign(ctx.state.settings.ui, ui);
 });
 $('#ghost-score')?.addEventListener('click', () => {
   const on = ctx.state?.settings?.ui?.ghost_score === false;

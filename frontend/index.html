@@ -191,8 +191,13 @@
         <button class="btn" id="ghost-loop-apply" title="Loop from the top of the first bar to the end of the last (Enter).">Apply</button>
       </span>
       <button class="btn" id="ghost-loop-bar" title="Loop the bar you are in.">Loop this bar</button>
-      <button class="btn" id="ghost-strict" aria-pressed="false"
-              title="While a section is looping, pressing a wrong key starts it again from the top. Late or missed notes do not.">Restart on wrong note</button>
+      <span class="rollbar__loopbars" id="ghost-strict" role="group" aria-label="What restarts the loop">
+        <span>Restart loop on</span>
+        <button class="btn" data-strict="note" aria-pressed="false"
+                title="A key the song does not ask for starts the loop again.">Wrong note</button>
+        <button class="btn" data-strict="time" aria-pressed="false"
+                title="The right key, too early or too late, starts the loop again. Needs Wait off: with it on, the song waits for you and nothing is late.">Bad timing</button>
+      </span>
       <span class="rollbar__hands" id="ghost-hands" role="group" aria-label="Which hand">
         <button class="btn is-on" data-hands="both">Both</button>
         <button class="btn" data-hands="R">R</button>

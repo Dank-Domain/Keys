@@ -289,9 +289,10 @@ DEFAULTS: dict[str, Any] = {
     "ui": {"key_signature": "C", "theme": "midnight", "show_note_names": True,
            "tour_seen": False, "roll": False, "roll_speed": 100,
            "ghost_wait": True, "ghost_hands": "both", "ghost_expression": True,
-           # A wrong key restarts the looping section; the streak readout; the longest
+           # What restarts the looping section: a wrong key, a mistimed one. The streak
+           # readout; the longest
            # streak on each song, by title.
-           "ghost_strict": False, "ghost_score": True, "ghost_best": {},
+           "ghost_strict_note": False, "ghost_strict_time": False, "ghost_score": True, "ghost_best": {},
            "update_check_on_launch": True,
            # 0.17: launch on Home ("home") or the tab you left ("last"); last_tab is
            # that tab. detail is unset until you pick, so Home's first door can choose.
