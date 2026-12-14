@@ -2821,8 +2821,8 @@ body.is-sheeting .hud__streak { margin-left: 5px; font-size: 15px; }
   font-family: var(--font-panel); font-size: 17px; color: var(--ink-dim); white-space: nowrap;
 }
 .missed[hidden] { display: none; }
-.keys-kb .key.is-need, .keys-kb .key.is-need.is-on { fill: var(--green); }
-.missed b { color: var(--green); font-weight: 600; font-size: 22px; }
+.keys-kb .key.is-need { fill: var(--red); }
+.missed b { color: var(--red); font-weight: 600; font-size: 22px; }
 
 /* -- the printed page, inside the roll ------------------------------------ */
 /* Sheet music used to be three tabs away, behind an engraver, on a screen you had to

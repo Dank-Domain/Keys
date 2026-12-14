@@ -169,7 +169,7 @@ export function createRoll(container) {
       zone: [1, 2, 3, 4, 5, 6].map((i) => v(`--zone-${i}`, '#ffa62b')),
       amber: v('--amber', '#ffa62b'),
       hot: v('--amber-hot', '#ffd08a'),
-      good: v('--green', '#6fcf7f'),      // the note a mistake should have been
+      miss: v('--red', '#e5604d'),        // the note a mistake should have been
       guide: v('--hairline', '#2c3037'),
       guideHi: v('--hairline-hi', '#3b4048'),
       panel: v('--panel-0', '#08090a'),
@@ -446,7 +446,7 @@ export function createRoll(container) {
       // The one you were meant to play, filled in while a mistake is being shown.
       if (ghost.review && ghost.review.notes.includes(n)) {
         ctx2d.globalAlpha = 0.95;
-        ctx2d.fillStyle = palette.good;
+        ctx2d.fillStyle = palette.miss;
         ctx2d.beginPath();
         ctx2d.roundRect(rect.x, top, rect.w, h, r);
         ctx2d.fill();
