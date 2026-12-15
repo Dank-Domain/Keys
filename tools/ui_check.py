@@ -635,9 +635,11 @@ def jam_checks(browser, port: int, errs: list[str]) -> list[str]:
     # Settings from before Music and Play were split: Answer in A minor becomes Minor +
     # Answer at level 3, what it played before. Fields that make no sense fall back.
     base = f"http://127.0.0.1:{port}"
+    # follow: the checks below read chord-by-chord lighting, which is Follow chords since the
+    # solo seat lights one steady scale by default (in A minor that is every white key).
     page.request.post(f"{base}/api/settings", data={"ui": {"jam": {
         "mode": "answer", "key": "A-minor", "pin": "nope", "bars": 3, "compSound": 7,
-        "mine": [{"root": "H", "quality": "q"}]}}})
+        "mine": [{"root": "H", "quality": "q"}], "follow": True}}})
     page.goto(f"{base}/#view/practice", wait_until="networkidle")
     page.wait_for_timeout(2200)
     shown = page.evaluate("""() => Object.fromEntries([...document.querySelectorAll('.jam__opt')].filter((o) => o.offsetParent)
