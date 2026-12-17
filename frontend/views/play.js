@@ -37,7 +37,7 @@ let family = '';          // '' = every family
 /* The scale highlighter's choice. Lit or not lives in dockScale, so it outlives this view;
    the root and mode are kept here so coming back to Play shows what is lit. */
 const scalePick = { root: 'C', mode: 'major' };
-const scaleOn = () => dockScale.get()?.source === 'play';
+const scaleOn = () => dockScale.has('play');
 let offScale = null;
 /* Which shelf the Instruments panel is showing. Module-scoped so leaving Play and
    coming back does not throw away the choice, the same reason `filter` is. */
@@ -187,7 +187,7 @@ export default {
             id: 'scale-toggle',
             title: 'Stays lit on the keyboard below when you change tabs, until you turn it off.',
             onclick: () => {
-              if (scaleOn()) dockScale.clear(ctx.kb);
+              if (scaleOn()) dockScale.clear(ctx.kb, 'play');
               else paintScale(ctx);
             },
           }, 'Show on keys'),

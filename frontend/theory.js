@@ -130,7 +130,7 @@ export function createTheory() {
     onKeys = on;
     if (byHand) touched = true;      // pressing Show on keys is choosing this scale
     // Only pressing it off takes back a scale this panel left lit -- not mounting again.
-    if (byHand && !on && dockScale.get()?.source === 'theory') dockScale.clear(dock);
+    if (byHand && !on && dockScale.has('theory')) dockScale.clear(dock, 'theory');
     $('#th-dock')?.classList.toggle('is-on', on);
     paintDock();
   }
@@ -311,7 +311,7 @@ export function createTheory() {
     async init(ctx) {
       dock = ctx?.kb || null;
       // Lit when you come back to a scale you left lit from here, so the button can turn it off.
-      setOnKeys(!ctx?.panels || dockScale.get()?.source === 'theory');
+      setOnKeys(!ctx?.panels || dockScale.has('theory'));
       kb = createKeyboard($('#th-board'), {
         low: LOW,
         high: HIGH,

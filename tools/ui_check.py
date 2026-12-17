@@ -1935,10 +1935,15 @@ def pages_checks(browser, port: int, errs: list[str]) -> list[str]:
           kept["jam"] and kept["play"] == len(every["play"]) and kept["saved"] and page.evaluate(BAND).get("running") is True,
           str(kept))
 
-    # 6. Leaving the page stops the band and clears every highlight owner.
+    # 6. Leaving the page stops the band and clears every highlight owner but the sticky
+    # scale: what was picked on the page stays there (option a, dockscale.js), and a scale
+    # picked earlier off the page comes back. Nothing else is left lit.
     go("view/play", 2200)
-    left = page.evaluate("document.querySelectorAll('#dock .key.is-highlight').length")
-    check("leaving the page stops the band and clears the dock",
+    left = page.evaluate("""async () => {
+      const { dockScale } = await import('/dockscale.js');
+      const pcs = new Set(dockScale.get()?.pcs || []);
+      return [...document.querySelectorAll('#dock .key.is-highlight')].filter(k => !pcs.has(+k.dataset.midi % 12)).length; }""")
+    check("leaving the page stops the band and clears the dock, but for the sticky scale",
           page.evaluate(BAND).get("running") is not True and left == 0, f"{left} still lit")
 
     # 7. Hotkey 7 is page 1, and a reload comes back to it.

@@ -449,6 +449,9 @@ async function route() {
   toggleFocus(false);
   unmountAll();
   ctx.kb.clearHighlights([dockScale.OWNER]);   // the scale you picked outlives the tab
+  // ...but not onto a page that holds Jam, where Jam's lights come first (dockscale.js).
+  dockScale.setBesideJam(ctx.kb, !!page && !pm[2]
+    && page.panes.some((p) => p.view === 'practice' && p.panels.includes('jam')));
   ctx.kb.setGhost([]);
   ctx.kb.clearAllLabels();
   stage.replaceChildren();
